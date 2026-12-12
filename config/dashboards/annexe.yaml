@@ -153,3 +153,38 @@ views:
               {% else %}
               En attente du premier relevé comparatif.
               {% endif %}
+  - title: Compte Alexandre
+    path: compte-alexandre
+    icon: mdi:account-cash
+    cards:
+      - type: tile
+        entity: sensor.compte_alexandre
+        name: Reste dû total
+      - type: markdown
+        title: Électricité et prêt
+        content: |
+          {% set id = 'sensor.compte_alexandre' %}
+          {% if has_value(id) %}
+          **Électricité** · {{ '%.2f' | format(state_attr(id, 'electricity')) | replace('.', ',') }} €
+
+          **Prêt restant** · {{ '%.2f' | format(state_attr(id, 'loan')) | replace('.', ',') }} €
+
+          Dont {{ '%.2f' | format(state_attr(id, 'estimate')) | replace('.', ',') }} € de consommation estimée depuis le relevé du {{ strptime(state_attr(id, 'reading'), '%Y-%m-%d').strftime('%d/%m/%Y') }}. Le prochain relevé corrigera cette estimation.
+          {% else %}
+          En attente du calcul du compte.
+          {% endif %}
+      - type: button
+        entity: script.record_annex_meter
+        name: Saisir le relevé du sous-compteur
+        tap_action:
+          action: more-info
+      - type: markdown
+        title: Derniers virements reçus
+        content: |
+          {% for payment in state_attr('sensor.compte_alexandre', 'payments') or [] %}
+          {{ strptime(payment.date, '%Y-%m-%d').strftime('%d/%m/%Y') }} · **{{ '%.2f' | format(payment.amount) | replace('.', ',') }} €**
+
+          {% else %}
+          Aucun virement disponible.
+          {% endfor %}
+          Les versements couvrent d’abord l’électricité due, puis le prêt. Le virement du 3 novembre 2026 est inclus dans le solde de départ.

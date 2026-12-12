@@ -1,0 +1,21 @@
+command_line:
+  - sensor:
+      name: Compte Alexandre
+      unique_id: annex_account_balance
+      unit_of_measurement: EUR
+      device_class: monetary
+      scan_interval: 60
+      command: >-
+        python3 /config/custom_templates/annex_account.py
+        '{{ states("sensor.annexe_energie") }}'
+        '{{ states("sensor.releve_comparatif_annexe") }}'
+        '{{ state_attr("sensor.releve_comparatif_annexe", "meter_kwh") }}'
+        '{{ state_attr("sensor.releve_comparatif_annexe", "shelly_kwh") }}'
+        '{% from "mylight.jinja" import ml_tariffs %}{{ ml_tariffs() | urlencode }}'
+      value_template: "{{ value_json.total }}"
+      json_attributes:
+        - electricity
+        - loan
+        - estimate
+        - reading
+        - payments
