@@ -5,6 +5,7 @@ import { parse } from "yaml";
 
 const packageTitles = new Map([
   ["annex", "Annexe"],
+  ["annex_account", "Compte de l’annexe"],
   ["devices", "Appareils"],
   ["doorbell", "Sonnette"],
   ["energy_tariff", "Tarifs d’électricité"],
