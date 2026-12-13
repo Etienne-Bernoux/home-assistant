@@ -161,12 +161,48 @@ def calculate(settings, anchors, payments, rates, today, live):
                 for d, v in reversed(payments[-6:])])
 
 
+def archive_rows(archive, settings, today):
+    first = month_start(date.fromisoformat(today), -11)
+    opening = date.fromisoformat(settings["opening"])
+    balance = D(settings["electricity"]) + D(settings["loan"])
+    periods = archive["periods"]
+    months = []
+    end = opening
+    while end >= first and end.isoformat() >= archive["since"]:
+        start = month_start(end)
+        days = 0
+        charge = D(0)
+        for period in periods:
+            previous, reading = map(date.fromisoformat, period[:2])
+            left = max(previous, start - timedelta(days=1))
+            right = min(end, reading)
+            if right > left:
+                duration = (reading - previous).days
+                cost = D(period[2])
+                charge += money(cost * (right - previous).days / duration) - money(cost * (left - previous).days / duration)
+                days += (right - left).days
+        if days != end.day:
+            raise ValueError("Incomplete coverage in archived meter readings")
+        month = start.isoformat()[:7]
+        paid = D(archive["payments"][month])
+        if end != opening:
+            months.append(dict(month=month, date=end.isoformat(), total=float(money(balance)),
+                               paid=float(paid), electricity=None, reconstructed=True))
+        balance += paid - charge
+        end = start - timedelta(days=1)
+    return list(reversed(months))
+
+
 def main():
     settings = json.loads((PRIVATE / "annex_account.json").read_text())
     live, stamp, meter, shelly, tariffs = sys.argv[1:]
     rates = sorted(json.loads(unquote(tariffs)), key=lambda r: r["from"])
     result = calculate(settings, readings(settings, stamp, meter, shelly), transfers(settings),
                        rates, datetime.now(ZONE).date().isoformat(), D(live))
+    archive = PRIVATE / "annex_archive.json"
+    if archive.is_file():
+        result["history"] = archive_rows(json.loads(archive.read_text()), settings,
+                                         datetime.now(ZONE).date().isoformat()) + result["history"]
     print(json.dumps(result))
 
 

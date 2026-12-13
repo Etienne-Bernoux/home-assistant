@@ -202,10 +202,10 @@ views:
           | Mois | Électricité¹ | Virements | Reste dû |
           |:---|---:|---:|---:|
           {%- for row in rows | reverse %}
-          | {{ row.month[5:] }}/{{ row.month[:4] }}{% if row.month == now().strftime('%Y-%m') %} · en cours{% endif %} | {{ '%.2f' | format(row.electricity) | replace('.', ',') }} € | {{ ('%.2f €' | format(row.paid) | replace('.', ',')) if row.paid else '·' }} | {{ '%.2f' | format(row.total) | replace('.', ',') }} € |
+          | {{ row.month[5:] }}/{{ row.month[:4] }}{% if row.reconstructed | default(false) %} · estimé{% elif row.month == now().strftime('%Y-%m') %} · en cours{% endif %} | {{ ('%.2f €' | format(row.electricity) | replace('.', ',')) if row.electricity is not none else '·' }} | {{ ('%.2f €' | format(row.paid) | replace('.', ',')) if row.paid else '·' }} | {{ '%.2f' | format(row.total) | replace('.', ',') }} € |
           {%- endfor %}
 
-          ¹ Solde électricité inclus dans le reste dû. Dernier solde disponible de chaque mois. Les virements du mois d’ouverture incluent le versement déjà déduit du solde initial.
+          ¹ Solde électricité inclus dans le reste dû. Avant novembre 2026, le total est reconstitué à partir du suivi des versements et des relevés, en répartissant la consommation entre deux index au prorata des jours. La ventilation prêt/électricité est disponible depuis novembre. Les virements du mois d’ouverture incluent le versement déjà déduit du solde initial.
           {% else %}
           Historique en attente.
           {% endif %}

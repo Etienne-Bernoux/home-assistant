@@ -7,3 +7,4 @@ Fonctionnalité: Solde du compte de l’annexe
     Et le surplus du nouveau virement diminue le prêt
     Et la correction du sous-compteur ajuste une seule fois la dette d’électricité
     Et le tableau et la courbe retracent les soldes successifs sans compter deux fois le virement
+    Et les soldes archivés rejoignent le solde d’ouverture sans inventer de ventilation
