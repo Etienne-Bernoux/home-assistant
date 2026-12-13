@@ -33,12 +33,11 @@ Then("le tableau et la courbe retracent les soldes successifs sans compter deux 
   assert.deepEqual(this.account.year.history.map(row => [row.month, row.total, row.paid]), [
     ["2026-11", 705, 800], ["2027-10", 710, 0],
   ]);
-  assert.deepEqual(this.account.nextMonth.history.map(row => row.month), ["2027-11"]);
+  assert.deepEqual(this.account.nextMonth.history.map(row => row.month), ["2026-11", "2027-11"]);
 });
 
 Then("les soldes archivés rejoignent le solde d’ouverture sans inventer de ventilation", function () {
   assert.deepEqual(this.account.archive.map(row => [row.month, row.total, row.paid, row.electricity]), [
-    ["2026-09", 1472, 20, null], ["2026-10", 1494, 40, null],
+    ["2026-09", 1475, 20, null], ["2026-10", 1494, 40, null],
   ]);
-  assert.deepEqual(this.account.expired, []);
 });

@@ -35,9 +35,9 @@ with tempfile.TemporaryDirectory() as directory:
         return account.calculate(settings, anchors, account.transfers(settings),
                                  [{"from": "2026-01-01", "peak": 0.25}], today, D("80"))
 
-    archive = dict(since="2026-09-01", periods=[["2026-08-31", "2026-11-03", "128"]],
+    archive = dict(adjustments={"2026-10": "3"}, since="2026-09-01", periods=[["2026-08-31", "2026-11-03", "128"]],
                    payments={"2026-09": "20", "2026-10": "40", "2026-11": "600"})
-    print(json.dumps(dict(archive=account.archive_rows(archive, settings, "2026-12-13"),
-                          expired=account.archive_rows(archive, settings, "2027-11-01"), before=report("unknown"), year=report("unknown", "2027-10-15"),
+    print(json.dumps(dict(archive=account.archive_rows(archive, settings),
+                          before=report("unknown"), year=report("unknown", "2027-10-15"),
                           nextMonth=report("unknown", "2027-11-01"), after=report("2026-11-06T16:00:00+01:00"),
                           repeated=report("2026-11-06T16:00:00+01:00"))))

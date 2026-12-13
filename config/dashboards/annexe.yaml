@@ -173,42 +173,8 @@ views:
           {% else %}
           En attente du calcul du compte.
           {% endif %}
-      - type: custom:apexcharts-card
-        graph_span: 365d
-        span:
-          end: day
-        header:
-          show: true
-          title: Reste dû par mois sur un an
-        apex_config:
-          xaxis:
-            labels:
-              format: MM/yy
-              datetimeUTC: false
-        series:
-          - entity: sensor.compte_alexandre
-            name: Reste dû total
-            unit: €
-            float_precision: 2
-            color: "#216a86"
-            extend_to: false
-            data_generator: |
-              return (entity.attributes.history || []).map(row => [Date.parse(row.month + "-01T12:00:00"), row.total]);
-      - type: markdown
-        title: Évolution mensuelle
-        content: |
-          {% set rows = state_attr('sensor.compte_alexandre', 'history') or [] %}
-          {% if rows %}
-          | Mois | Électricité¹ | Virements | Reste dû |
-          |:---|---:|---:|---:|
-          {%- for row in rows | reverse %}
-          | {{ row.month[5:] }}/{{ row.month[:4] }}{% if row.reconstructed | default(false) %} · estimé{% elif row.month == now().strftime('%Y-%m') %} · en cours{% endif %} | {{ ('%.2f €' | format(row.electricity) | replace('.', ',')) if row.electricity is not none else '·' }} | {{ ('%.2f €' | format(row.paid) | replace('.', ',')) if row.paid else '·' }} | {{ '%.2f' | format(row.total) | replace('.', ',') }} € |
-          {%- endfor %}
-
-          ¹ Solde électricité inclus dans le reste dû. Avant novembre 2026, le total est reconstitué à partir du suivi des versements et des relevés, en répartissant la consommation entre deux index au prorata des jours. La ventilation prêt/électricité est disponible depuis novembre. Les virements du mois d’ouverture incluent le versement déjà déduit du solde initial.
-          {% else %}
-          Historique en attente.
-          {% endif %}
+      - type: custom:annex-account-history
+        entity: sensor.compte_alexandre
       - type: button
         entity: script.record_annex_meter
         name: Saisir le relevé du sous-compteur

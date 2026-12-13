@@ -47,6 +47,10 @@ HA_URL=http://192.168.1.250 HA_TOKEN="$(security find-generic-password -s ha-nyo
 
 Décrire dans [tests/features/](tests/features/) des résultats observables et réutiliser les templates du dépôt dans les étapes. Après un changement d’alias, d’identifiant ou de package, régénérer le [catalogue](docs/automations.md) avec `node tests/generate-automation-catalog.mjs`.
 
+## Historique du compte annexe
+
+Dans les ressources Lovelace, enregistrer `/local/annex-account-history.js?v=1` comme module JavaScript. Dans **Annexe > Compte Alexandre**, faire glisser la courbe, déplacer le curseur ou utiliser les flèches pour parcourir les soldes mensuels par fenêtres de douze mois. Le tableau suit la sélection.
+
 ## Suivre les captures
 
 Dans les ressources Lovelace, ajouter `/local/energy-capture-report.js?v=1` comme module JavaScript. L’onglet **Rentabilité > Bilan énergie** présente les sept journées terminées en heure de Paris. La consommation totale additionne les achats, la décharge virtuelle et le solaire consommé directement sur les heures où les trois sont disponibles. Chaque total porte le nombre d’heures avec une variation numérique. Une couverture incomplète donne un total partiel. Un compteur figé peut fournir 24 variations nulles.
