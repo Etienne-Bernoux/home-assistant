@@ -6,3 +6,4 @@ Fonctionnalité: Solde du compte de l’annexe
     Alors le virement déjà repris, les débits, les opérations en attente et les autres payeurs sont exclus du calcul
     Et le surplus du nouveau virement diminue le prêt
     Et la correction du sous-compteur ajuste une seule fois la dette d’électricité
+    Et le tableau et la courbe retracent les soldes successifs sans compter deux fois le virement

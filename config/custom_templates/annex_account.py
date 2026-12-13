@@ -60,6 +60,23 @@ def hourly_index(day):
     return D(str(row[0]))
 
 
+def daily_indices(first, today):
+    start = datetime.combine(date.fromisoformat(first), time.min, ZONE).timestamp()
+    end = datetime.combine(date.fromisoformat(today), time.min, ZONE).timestamp()
+    indices = {}
+    with closing(read_db(ROOT / "home-assistant_v2.db")) as db:
+        rows = db.execute("""
+            SELECT s.start_ts, s.state FROM statistics s
+            JOIN statistics_meta m ON m.id=s.metadata_id
+            WHERE m.statistic_id='sensor.annexe_energie' AND s.start_ts>=? AND s.start_ts<?
+              AND s.state IS NOT NULL ORDER BY s.start_ts
+        """, (start, end))
+        for stamp, value in rows:
+            day = datetime.fromtimestamp(stamp, ZONE).date().isoformat()
+            indices[day] = D(str(value))
+    return indices
+
+
 def readings(settings, timestamp, meter, shelly):
     with closing(sqlite3.connect(PRIVATE / "annex_readings.sqlite")) as db:
         db.execute("CREATE TABLE IF NOT EXISTS readings (stamp TEXT PRIMARY KEY, meter TEXT, shelly TEXT)")
@@ -79,12 +96,25 @@ def calculate(settings, anchors, payments, rates, today, live):
     loan = D(settings["loan"])
     last_shelly = None
     estimated = D(0)
+    first = (date.fromisoformat(today) - timedelta(days=59)).isoformat()
+    history = {}
+    paid = {}
+    labels = {}
+    def snapshot(day):
+        history[day] = dict(date=day, total=float(money(power + loan)), electricity=float(money(power)),
+                            loan=float(money(loan)), paid=float(paid.get(day, 0)), source=labels.get(day, "Shelly"))
+
+    snapshot(start)
+    history[start]["source"] = "Ouverture"
     events = [(day, 0, (m, s)) for day, m, s in anchors]
     events += [(day, 1, amount) for day, amount in payments if start < day <= today]
+    indices = daily_indices(max(first, anchors[0][0]), today)
+    events += [(day, 2, index) for day, index in indices.items() if day > anchors[0][0]]
     events.append((today, 2, None))
     for day, kind, value in sorted(events, key=lambda event: event[:2]):
         rate = peak(rates, start, day)
         if kind == 0:
+            labels[day] = "Relevé"
             meter, shelly = value
             if meter < last_meter:
                 raise ValueError("Physical meter below last reading")
@@ -93,17 +123,24 @@ def calculate(settings, anchors, payments, rates, today, live):
         else:
             if last_shelly is None:
                 raise ValueError("Payment before first paired reading requires reconciliation")
-            index = live if day == today else hourly_index(day)
+            if kind == 2 and value is not None:
+                index = value
+                if index < last_shelly:
+                    continue
+            else:
+                index = live if day == today else hourly_index(day)
             if index < last_shelly:
                 raise ValueError("Shelly index below reference")
             current = money((index - last_shelly) * rate)
             power += current - estimated
             estimated = current
             if kind == 1:
+                paid[day] = paid.get(day, D(0)) + value
                 to_loan = min(loan, max(D(0), value - max(power, D(0))))
                 loan -= to_loan
                 power -= value - to_loan
-    return dict(total=float(money(power + loan)), electricity=float(money(power)), loan=float(money(loan)),
+        snapshot(day)
+    return dict(history=[row for day, row in history.items() if day >= first], total=float(money(power + loan)), electricity=float(money(power)), loan=float(money(loan)),
                 estimate=float(estimated), reading=start, payments=[dict(date=d, amount=float(v))
                 for d, v in reversed(payments[-6:])])
 

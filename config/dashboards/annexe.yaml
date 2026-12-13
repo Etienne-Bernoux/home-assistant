@@ -173,6 +173,37 @@ views:
           {% else %}
           En attente du calcul du compte.
           {% endif %}
+      - type: custom:apexcharts-card
+        graph_span: 60d
+        span:
+          end: day
+        header:
+          show: true
+          title: Reste dû sur 60 jours
+        series:
+          - entity: sensor.compte_alexandre
+            name: Reste dû total
+            unit: €
+            float_precision: 2
+            color: "#216a86"
+            extend_to: false
+            data_generator: |
+              return (entity.attributes.history || []).map(row => [Date.parse(row.date + "T12:00:00"), row.total]);
+      - type: markdown
+        title: Évolution du compte
+        content: |
+          {% set rows = state_attr('sensor.compte_alexandre', 'history') or [] %}
+          {% if rows %}
+          | Date | Électricité¹ | Virement | Reste dû |
+          |:---|---:|---:|---:|
+          {%- for row in rows | reverse %}
+          | {{ strptime(row.date, '%Y-%m-%d').strftime('%d/%m') }}{% if row.source == 'Relevé' %} · relevé{% elif row.source == 'Ouverture' %} · départ{% endif %} | {{ '%.2f' | format(row.electricity) | replace('.', ',') }} € | {{ ('%.2f €' | format(row.paid) | replace('.', ',')) if row.paid else '·' }} | {{ '%.2f' | format(row.total) | replace('.', ',') }} € |
+          {%- endfor %}
+
+          ¹ Solde électricité inclus dans le reste dû. Les dates correspondent aux mesures ou mouvements disponibles.
+          {% else %}
+          Historique en attente.
+          {% endif %}
       - type: button
         entity: script.record_annex_meter
         name: Saisir le relevé du sous-compteur
