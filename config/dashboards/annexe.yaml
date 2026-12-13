@@ -174,12 +174,17 @@ views:
           En attente du calcul du compte.
           {% endif %}
       - type: custom:apexcharts-card
-        graph_span: 60d
+        graph_span: 365d
         span:
           end: day
         header:
           show: true
-          title: Reste dû sur 60 jours
+          title: Reste dû par mois sur un an
+        apex_config:
+          xaxis:
+            labels:
+              format: MM/yy
+              datetimeUTC: false
         series:
           - entity: sensor.compte_alexandre
             name: Reste dû total
@@ -188,19 +193,19 @@ views:
             color: "#216a86"
             extend_to: false
             data_generator: |
-              return (entity.attributes.history || []).map(row => [Date.parse(row.date + "T12:00:00"), row.total]);
+              return (entity.attributes.history || []).map(row => [Date.parse(row.month + "-01T12:00:00"), row.total]);
       - type: markdown
-        title: Évolution du compte
+        title: Évolution mensuelle
         content: |
           {% set rows = state_attr('sensor.compte_alexandre', 'history') or [] %}
           {% if rows %}
-          | Date | Électricité¹ | Virement | Reste dû |
+          | Mois | Électricité¹ | Virements | Reste dû |
           |:---|---:|---:|---:|
           {%- for row in rows | reverse %}
-          | {{ strptime(row.date, '%Y-%m-%d').strftime('%d/%m') }}{% if row.source == 'Relevé' %} · relevé{% elif row.source == 'Ouverture' %} · départ{% endif %} | {{ '%.2f' | format(row.electricity) | replace('.', ',') }} € | {{ ('%.2f €' | format(row.paid) | replace('.', ',')) if row.paid else '·' }} | {{ '%.2f' | format(row.total) | replace('.', ',') }} € |
+          | {{ row.month[5:] }}/{{ row.month[:4] }}{% if row.month == now().strftime('%Y-%m') %} · en cours{% endif %} | {{ '%.2f' | format(row.electricity) | replace('.', ',') }} € | {{ ('%.2f €' | format(row.paid) | replace('.', ',')) if row.paid else '·' }} | {{ '%.2f' | format(row.total) | replace('.', ',') }} € |
           {%- endfor %}
 
-          ¹ Solde électricité inclus dans le reste dû. Les dates correspondent aux mesures ou mouvements disponibles.
+          ¹ Solde électricité inclus dans le reste dû. Dernier solde disponible de chaque mois. Les virements du mois d’ouverture incluent le versement déjà déduit du solde initial.
           {% else %}
           Historique en attente.
           {% endif %}

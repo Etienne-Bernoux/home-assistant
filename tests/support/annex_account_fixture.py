@@ -30,10 +30,11 @@ with tempfile.TemporaryDirectory() as directory:
     settings = dict(opening="2026-11-03", opening_index="1000", electricity="100", loan="800",
                     suffix="1234", sender="PAYER", reference=["2026-11-04", "1010", "50"])
 
-    def report(stamp):
+    def report(stamp, today="2026-11-06"):
         anchors = account.readings(settings, stamp, "1036", "80")
         return account.calculate(settings, anchors, account.transfers(settings),
-                                 [{"from": "2026-01-01", "peak": 0.25}], "2026-11-06", D("80"))
+                                 [{"from": "2026-01-01", "peak": 0.25}], today, D("80"))
 
-    print(json.dumps(dict(before=report("unknown"), after=report("2026-11-06T16:00:00+01:00"),
+    print(json.dumps(dict(before=report("unknown"), year=report("unknown", "2027-10-15"),
+                          nextMonth=report("unknown", "2027-11-01"), after=report("2026-11-06T16:00:00+01:00"),
                           repeated=report("2026-11-06T16:00:00+01:00"))))

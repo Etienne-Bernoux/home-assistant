@@ -27,10 +27,11 @@ Then("la correction du sous-compteur ajuste une seule fois la dette d’électri
 });
 
 Then("le tableau et la courbe retracent les soldes successifs sans compter deux fois le virement", function () {
-  assert.deepEqual(this.account.after.history.map(row => [row.date, row.total, row.paid]), [
-    ["2026-11-03", 900, 0], ["2026-11-04", 902.5, 0],
-    ["2026-11-05", 705, 200], ["2026-11-06", 709, 0],
+  assert.deepEqual(this.account.after.history, [
+    { month: "2026-11", date: "2026-11-06", total: 709, electricity: 4, loan: 705, paid: 800 },
   ]);
-  assert.equal(this.account.after.history.at(-1).source, "Relevé");
-  assert.equal(this.account.after.history.at(-1).electricity, this.account.after.electricity);
+  assert.deepEqual(this.account.year.history.map(row => [row.month, row.total, row.paid]), [
+    ["2026-11", 705, 800], ["2027-10", 710, 0],
+  ]);
+  assert.deepEqual(this.account.nextMonth.history.map(row => row.month), ["2027-11"]);
 });

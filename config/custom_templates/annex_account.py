@@ -60,20 +60,32 @@ def hourly_index(day):
     return D(str(row[0]))
 
 
-def daily_indices(first, today):
-    start = datetime.combine(date.fromisoformat(first), time.min, ZONE).timestamp()
-    end = datetime.combine(date.fromisoformat(today), time.min, ZONE).timestamp()
+def month_start(day, offset=0):
+    month = day.year * 12 + day.month - 1 + offset
+    year, index = divmod(month, 12)
+    return date(year, index + 1, 1)
+
+
+def closing_indices(first, today):
+    first_day = date.fromisoformat(first)
+    current_month = month_start(date.fromisoformat(today))
+    month = month_start(first_day)
     indices = {}
     with closing(read_db(ROOT / "home-assistant_v2.db")) as db:
-        rows = db.execute("""
-            SELECT s.start_ts, s.state FROM statistics s
-            JOIN statistics_meta m ON m.id=s.metadata_id
-            WHERE m.statistic_id='sensor.annexe_energie' AND s.start_ts>=? AND s.start_ts<?
-              AND s.state IS NOT NULL ORDER BY s.start_ts
-        """, (start, end))
-        for stamp, value in rows:
-            day = datetime.fromtimestamp(stamp, ZONE).date().isoformat()
-            indices[day] = D(str(value))
+        while month < current_month:
+            following = month_start(month, 1)
+            start = datetime.combine(max(month, first_day), time.min, ZONE).timestamp()
+            end = datetime.combine(following, time.min, ZONE).timestamp()
+            row = db.execute("""
+                SELECT s.start_ts, s.state FROM statistics s
+                JOIN statistics_meta m ON m.id=s.metadata_id
+                WHERE m.statistic_id='sensor.annexe_energie' AND s.start_ts>=? AND s.start_ts<?
+                  AND s.state IS NOT NULL ORDER BY s.start_ts DESC LIMIT 1
+            """, (start, end)).fetchone()
+            if row:
+                day = datetime.fromtimestamp(row[0], ZONE).date().isoformat()
+                indices[day] = D(str(row[1]))
+            month = following
     return indices
 
 
@@ -96,25 +108,30 @@ def calculate(settings, anchors, payments, rates, today, live):
     loan = D(settings["loan"])
     last_shelly = None
     estimated = D(0)
-    first = (date.fromisoformat(today) - timedelta(days=59)).isoformat()
+    first = month_start(date.fromisoformat(today), -11).isoformat()
     history = {}
     paid = {}
-    labels = {}
+    for day, amount in payments:
+        if first <= day <= today:
+            month = day[:7]
+            paid[month] = paid.get(month, D(0)) + amount
+
     def snapshot(day):
-        history[day] = dict(date=day, total=float(money(power + loan)), electricity=float(money(power)),
-                            loan=float(money(loan)), paid=float(paid.get(day, 0)), source=labels.get(day, "Shelly"))
+        if day >= first:
+            month = day[:7]
+            history[month] = dict(month=month, date=day, total=float(money(power + loan)),
+                                  electricity=float(money(power)), loan=float(money(loan)),
+                                  paid=float(money(paid.get(month, D(0)))))
 
     snapshot(start)
-    history[start]["source"] = "Ouverture"
     events = [(day, 0, (m, s)) for day, m, s in anchors]
     events += [(day, 1, amount) for day, amount in payments if start < day <= today]
-    indices = daily_indices(max(first, anchors[0][0]), today)
-    events += [(day, 2, index) for day, index in indices.items() if day > anchors[0][0]]
+    indices = closing_indices(max(first, anchors[0][0]), today)
+    events += [(day, 2, index) for day, index in indices.items()]
     events.append((today, 2, None))
     for day, kind, value in sorted(events, key=lambda event: event[:2]):
         rate = peak(rates, start, day)
         if kind == 0:
-            labels[day] = "Relevé"
             meter, shelly = value
             if meter < last_meter:
                 raise ValueError("Physical meter below last reading")
@@ -135,12 +152,11 @@ def calculate(settings, anchors, payments, rates, today, live):
             power += current - estimated
             estimated = current
             if kind == 1:
-                paid[day] = paid.get(day, D(0)) + value
                 to_loan = min(loan, max(D(0), value - max(power, D(0))))
                 loan -= to_loan
                 power -= value - to_loan
         snapshot(day)
-    return dict(history=[row for day, row in history.items() if day >= first], total=float(money(power + loan)), electricity=float(money(power)), loan=float(money(loan)),
+    return dict(history=list(history.values()), total=float(money(power + loan)), electricity=float(money(power)), loan=float(money(loan)),
                 estimate=float(estimated), reading=start, payments=[dict(date=d, amount=float(v))
                 for d, v in reversed(payments[-6:])])
 
