@@ -15,7 +15,7 @@ Configuration de la maison de Nyons, sur un Raspberry Pi 4 sous Home Assistant O
 ## Installer
 
 1. Déclarer l’hôte SSH `ha` vers le module Terminal & SSH du Pi.
-2. Installer MyLight Systems (`acesyde/hassio_mylight_integration`) et ApexCharts Card (`RomRider/apexcharts-card`) depuis le Marketplace de Home Assistant. Redémarrer après l’installation de l’intégration.
+2. Installer MyLight150 (`Racailloux/mylight150_ha`) et ApexCharts Card (`RomRider/apexcharts-card`) depuis le Marketplace de Home Assistant. Redémarrer après l’installation de l’intégration.
 3. Prendre [mylight.example.jinja](config/custom_templates/mylight.example.jinja) comme modèle et placer le catalogue réel dans `/config/custom_templates/mylight.jinja` sur le Pi.
 4. Configurer Workday dans l’interface pour la France, du lundi au vendredi hors jours fériés, avec l’entité `binary_sensor.workday_sensor_fr` utilisée par le [chauffage du bureau](config/packages/temperature.yaml).
 5. Après l’installation du package météo, régler les seuils dans l’onglet Températures. Les valeurs initiales utilisées à Nyons sont 28 °C pour la chaleur, 1 °C pour le gel et 0,5 mm pour la pluie.
@@ -79,7 +79,7 @@ Dans [mylight_profitability.yaml](config/packages/mylight_profitability.yaml), a
 
 ## Règles
 
-- **MyLight**. Laisser les logs de l’intégration hors du niveau `debug`, qui journalise le mot de passe. Éviter son export CSV dans `/config/www/`, accessible sans authentification. Lire le changelog avant chaque mise à jour du Marketplace, puis redémarrer.
+- **MyLight**. Laisser les logs de l’intégration hors du niveau `debug`, qui journalise les réponses d’authentification. Ses capteurs reprennent les `entity_id` `sensor.mylight_systems_*` de l’ancienne intégration pour garder l’historique : renommer de la même façon après une réinstallation. Lire le changelog avant chaque mise à jour du Marketplace, puis redémarrer.
 - **Rentabilité**. Ajouter les changements de tarifs et de forfaits à `mylight.jinja` avec leur date d’effet. Chaque automne, actualiser `reference_year` et recalculer `reference_kwh` sur la même période à partir des statistiques de `sensor.annexe_energie`, puis recharger les templates.
 - **Contrôle de l’annexe**. Le dernier relevé de facturation date du 22 novembre 2026 à 19 h 20, au tarif de 0,254 €/kWh.
   Depuis ce relevé, le coût et la majoration reposent sur le Shelly EM. Pour contrôler la mesure, comparer l’écart du
