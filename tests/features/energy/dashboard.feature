@@ -15,3 +15,7 @@ Fonctionnalité: Mesures du tableau Énergie de Nyons
     Quand je consulte les sources du tableau Énergie
     Alors le direct utilise la pince solaire, la batterie virtuelle et le réseau facturé
     Et le bilan de la batterie virtuelle utilise les compteurs MyLight
+
+  Scénario: Le bilan du réseau vient des compteurs de l'Envoy
+    Quand je consulte les sources du tableau Énergie
+    Alors les achats et l'injection réseau viennent de la pince de consommation de l'Envoy

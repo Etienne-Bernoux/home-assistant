@@ -6,6 +6,10 @@ const solar = {
   power: "sensor.envoy_122333060519_puissance_ct_de_production",
 };
 const gridPower = "sensor.puissance_reseau_facturee";
+const gridMeters = {
+  imported: "sensor.envoy_122333060519_consommation_d_energie_nette_cumulee",
+  exported: "sensor.envoy_122333060519_production_d_energie_nette_cumulee",
+};
 const batteryPower = "sensor.puissance_batterie_virtuelle";
 
 function query(type, args = {}) {
@@ -93,4 +97,10 @@ Then("le bilan de la batterie virtuelle utilise les compteurs MyLight", function
   assert.equal(battery.stat_energy_from, "sensor.mylight_systems_decharge_batterie");
   assert.equal(battery.stat_energy_to, "sensor.mylight_systems_charge_batterie");
   assert.equal(battery.stat_soc, "sensor.etat_de_charge_batterie_virtuelle");
+});
+
+Then("les achats et l'injection réseau viennent de la pince de consommation de l'Envoy", function () {
+  const source = this.sources.find(({ type }) => type === "grid");
+  assert.equal(source.stat_energy_from, gridMeters.imported);
+  assert.equal(source.stat_energy_to, gridMeters.exported);
 });
