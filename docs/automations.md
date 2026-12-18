@@ -60,9 +60,7 @@ Ce catalogue est généré à partir des packages Home Assistant. Pour le régé
 
 [Configuration water_heater.yaml](../config/packages/water_heater.yaml)
 
-- Avancer d'une heure la chauffe si le ballon n'a pas fini la précédente (`water_heater_preheat`)
-- Alerter si le chauffe-eau n'a pas chauffé pendant les heures creuses (`water_heater_missed_heating`)
-- Alerter si le chauffe-eau n'a pas atteint sa consigne depuis 7 jours (`water_heater_not_full_for_a_week`)
+- Alerter si le chauffe-eau n'a pas chauffé depuis 24 heures (`water_heater_missed_heating`)
 
 ## Météo
 

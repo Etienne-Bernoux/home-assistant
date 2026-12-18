@@ -62,7 +62,7 @@ views:
             entities:
               - entity: sensor.prise_pompe_puissance
                 name: Pompe
-              - entity: sensor.chauffe_eau_puissance
+              - entity: binary_sensor.chauffe_eau_en_chauffe
                 name: Chauffe-eau
   - title: Terrain
     path: terrain

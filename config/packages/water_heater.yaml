@@ -1,96 +1,45 @@
 template:
-  - binary_sensor:
+  - triggers:
+      - trigger: state
+        entity_id: sensor.chauffe_eau_energie
+    binary_sensor:
       - name: Chauffe-eau en chauffe
         unique_id: water_heater_heating
         device_class: heat
         icon: mdi:water-boiler
-        availability: "{{ states('sensor.chauffe_eau_puissance') | is_number }}"
-        state: "{{ states('sensor.chauffe_eau_puissance') | float > 100 }}"
+        auto_off: "00:25:00"
+        state: >
+          {{ trigger.from_state is not none
+             and trigger.from_state.state | is_number
+             and trigger.to_state.state | is_number
+             and trigger.to_state.state | float > trigger.from_state.state | float }}
 
   - triggers:
       - trigger: state
-        entity_id: switch.chauffe_eau_relais
+        entity_id: binary_sensor.chauffe_eau_en_chauffe
         to: "on"
-        id: closed
+        id: heating
       - trigger: time
         at: "07:30:00"
-        id: night
-      - trigger: time
-        at: "15:45:00"
-        id: midday
+        id: check
     binary_sensor:
       - name: Chauffe-eau pas chauffé
         unique_id: water_heater_missed_heating
         device_class: problem
         icon: mdi:water-boiler-alert
         state: >
-          {% if trigger.id == 'closed' %}
-            false
-          {% else %}
-            {% set closed = this.attributes.get('last_closed') %}
-            {% set start = today_at('00:00') if trigger.id == 'night' else today_at('07:00') %}
-            {{ not is_state('switch.chauffe_eau_relais', 'on')
-               and (closed is none or as_datetime(closed) < start) }}
-          {% endif %}
+          {% set heated = this.attributes.get('last_heating') %}
+          {{ trigger.id == 'check'
+             and heated is not none
+             and as_datetime(heated) < now() - timedelta(hours=24) }}
         attributes:
-          last_closed: >
-            {{ now().isoformat() if trigger.id == 'closed' else this.attributes.get('last_closed') }}
-          window: >
-            {{ trigger.id if trigger.id in ['night', 'midday'] else this.attributes.get('window') }}
-
-  - triggers:
-      - trigger: state
-        entity_id: switch.chauffe_eau_relais
-        from: "on"
-        to: "off"
-    binary_sensor:
-      - name: Chauffe-eau pas plein
-        unique_id: water_heater_not_full
-        icon: mdi:water-boiler-off
-        state: "{{ is_state('binary_sensor.chauffe_eau_en_chauffe', 'on') }}"
-
-  - triggers:
-      - trigger: state
-        entity_id: binary_sensor.chauffe_eau_en_chauffe
-        from: "on"
-        to: "off"
-        for: "00:03:00"
-    conditions:
-      - condition: state
-        entity_id: switch.chauffe_eau_relais
-        state: "on"
-      - condition: template
-        value_template: "{{ trigger.to_state.last_changed - trigger.from_state.last_changed > timedelta(minutes=10) }}"
-    sensor:
-      - name: Chauffe-eau dernière fois à température
-        unique_id: water_heater_last_full
-        device_class: timestamp
-        icon: mdi:water-boiler
-        state: "{{ trigger.to_state.last_changed.isoformat() }}"
+          last_heating: >
+            {% set heated = this.attributes.get('last_heating') %}
+            {{ now().isoformat() if trigger.id == 'heating' or heated is none else heated }}
 
 automation:
-  - id: water_heater_preheat
-    alias: Avancer d'une heure la chauffe si le ballon n'a pas fini la précédente
-    mode: single
-    triggers:
-      - trigger: time
-        at: "01:00:00"
-      - trigger: time
-        at: "11:30:00"
-    conditions:
-      - condition: state
-        entity_id: binary_sensor.chauffe_eau_pas_plein
-        state: "on"
-      - condition: state
-        entity_id: switch.chauffe_eau_relais
-        state: "off"
-    actions:
-      - action: switch.turn_on
-        target:
-          entity_id: switch.chauffe_eau_relais
-
   - id: water_heater_missed_heating
-    alias: Alerter si le chauffe-eau n'a pas chauffé pendant les heures creuses
+    alias: Alerter si le chauffe-eau n'a pas chauffé depuis 24 heures
     mode: single
     triggers:
       - trigger: state
@@ -102,31 +51,6 @@ automation:
         data:
           title: Chauffe-eau
           message: >
-            {% if state_attr('binary_sensor.chauffe_eau_pas_chauffe', 'window') == 'night' %}
-              Le relais MyLight ne s'est pas fermé cette nuit entre 2 h et 7 h : l'eau n'a pas chauffé.
-            {% else %}
-              Le relais MyLight ne s'est pas fermé depuis 7 h, heures creuses de midi comprises : l'eau n'a pas chauffé.
-            {% endif %}
-            Vérifiez le mode du relais dans l'application MyLight.
-
-  - id: water_heater_not_full_for_a_week
-    alias: Alerter si le chauffe-eau n'a pas atteint sa consigne depuis 7 jours
-    mode: single
-    triggers:
-      - trigger: time
-        at: "08:00:00"
-    variables:
-      last: "{{ states('sensor.chauffe_eau_derniere_fois_a_temperature') }}"
-    conditions:
-      - condition: template
-        value_template: >
-          {% set t = last | as_datetime(none) %}
-          {{ t is not none and now() - t > timedelta(days=7) }}
-    actions:
-      - action: notify.etienne
-        data:
-          title: Chauffe-eau
-          message: >
-            Le ballon n'a pas atteint sa consigne de 60 °C depuis le {{ as_local(last | as_datetime).strftime('%d/%m') }} :
-            le thermostat ne coupe plus avant la fin des heures creuses. Contrôlez la résistance,
-            et faites une chauffe complète contre les légionelles.
+            Le chauffe-eau n'a consommé aucune énergie depuis le
+            {{ as_local(state_attr('binary_sensor.chauffe_eau_pas_chauffe', 'last_heating') | as_datetime).strftime('%d/%m à %H h %M') }} :
+            l'eau n'a pas chauffé. Vérifiez son pilotage dans l'application MyLight150.

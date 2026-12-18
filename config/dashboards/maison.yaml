@@ -335,13 +335,6 @@ views:
                 style:
                   top: 49.7%
                   left: 80.8%
-              - type: state-icon
-                entity: switch.chauffe_eau_relais
-                icon: mdi:electric-switch
-                title: Relais du chauffe-eau
-                style:
-                  top: 71.3%
-                  left: 85.2%
               - type: conditional
                 conditions:
                   - entity: binary_sensor.chauffe_eau_pas_chauffe
@@ -364,7 +357,7 @@ views:
                       top: 71.3%
                       left: 90.3%
               - type: state-label
-                entity: sensor.chauffe_eau_puissance
+                entity: sensor.chauffe_eau_energie
                 style:
                   top: 73.4%
                   left: 70.2%
