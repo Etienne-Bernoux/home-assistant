@@ -63,17 +63,17 @@ Dans **Annexe > Contrôle du sous-compteur**, saisir l’index physique au momen
 
 ## Rattraper une panne
 
-Attendre au moins trois heures après la dernière heure à corriger. Lancer [rebuild-energy-gap.mjs](scripts/rebuild-energy-gap.mjs) à blanc, puis retirer `--dry-run` pour appliquer la correction. Relancer à blanc pour vérifier que le script ne propose plus de reprise.
+MyLight150 ne publie que des totaux journaliers. Le script répartit chaque jour sur les heures à corriger selon la courbe de l’Envoy, après déduction de ce que le Recorder a déjà compté ce jour-là hors de la fenêtre. Attendre au moins trois heures après la fin de la journée, à l’heure de Paris, qui contient la dernière heure à corriger. Lancer [rebuild-energy-gap.mjs](scripts/rebuild-energy-gap.mjs) à blanc, puis retirer `--dry-run` pour appliquer la correction. Relancer à blanc pour vérifier que le script ne propose plus de reprise.
 
 ```bash
 HA_URL=http://192.168.1.250 HA_TOKEN="$(security find-generic-password -s ha-nyons -w)" \
   SHELLY_ANNEX_URL=http://adresse-du-shelly node scripts/rebuild-energy-gap.mjs \
-  --from=2026-11-18T07:00:00Z --to=2026-11-20T06:00:00Z --dry-run
+  --from=2026-12-17T15:00:00Z --to=2026-12-18T07:00:00Z --dry-run
 ```
 
-Les bornes sont la première et la dernière heure UTC erronées. Renseigner `SHELLY_ANNEX_URL` pour reprendre l’annexe à partir de la mémoire du Shelly EM. Les données MyLight utilisent les identifiants du trousseau macOS (`mylight`).
+Les bornes sont la première et la dernière heure UTC erronées. L’historique MyLight150 commence le 17 décembre 2026 à 15 h UTC. Renseigner `SHELLY_ANNEX_URL` pour reprendre l’annexe à partir de la mémoire du Shelly EM. Les données MyLight utilisent les identifiants du trousseau macOS (`mylight`).
 
-Si le script annonce une correction de Rentabilité, l’appliquer une seule fois aux trois compteurs de `sensor.rentabilite_mylight_compteurs`.
+Si le script annonce une correction de Rentabilité, l’appliquer une seule fois aux trois compteurs de `sensor.rentabilite_mylight_compteurs`. Elle vaut le coût des heures reconstituées moins ce que le moteur a compté sur la fenêtre.
 
 Dans [mylight_profitability.yaml](config/packages/mylight_profitability.yaml), appliquer les montants sous condition d’un attribut drapeau absent, poser le drapeau à `true`, déployer puis recharger les templates. Vérifier les montants, retirer le correctif temporaire et redéployer.
 

@@ -1,10 +1,13 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { energyInWh, TO_WH } from "./energy-units.mjs";
+import { connectMyLight150 } from "./mylight150.mjs";
 
-const MYLIGHT = "https://myhome.mylight-systems.com";
 const TIME_ZONE = "Europe/Paris";
 const HOUR = 3600000;
+const DAY = 86400000;
+const MYLIGHT150_FIRST_HOUR = Date.parse("2026-12-17T15:00:00Z");
+const ENVOY_NET = "sensor.envoy_122333060519_consommation_d_energie_nette_cumulee";
+const ENVOY_PRODUCTION = "sensor.envoy_122333060519_energie_fournie_ct_de_production";
 const GAP = 20 * 60000;
 const ENGINE = "sensor.rentabilite_mylight_compteurs";
 const TRV = { peak: 0.2142, off_peak: 0.1589 };
@@ -26,8 +29,8 @@ if (!Number.isFinite(FROM) || !Number.isFinite(TO) || FROM % HOUR || TO % HOUR |
   console.error("--from and --to must be UTC hour starts, e.g. --from=2026-11-18T07:00:00Z --to=2026-11-20T06:00:00Z");
   process.exit(1);
 }
-if (Date.now() < TO + 3 * HOUR) {
-  console.error(`wait until ${new Date(TO + 3 * HOUR).toISOString()}: MyLight revises its latest hours, and the hour after --to must have its first 5-minute statistics`);
+if (FROM < MYLIGHT150_FIRST_HOUR) {
+  console.error(`MyLight150 history starts at ${new Date(MYLIGHT150_FIRST_HOUR).toISOString()}`);
   process.exit(1);
 }
 
@@ -39,6 +42,7 @@ const parts = (t) =>
   );
 const localDay = (t) => { const p = parts(t); return `${p.year}-${p.month}-${p.day}`; };
 const localHour = (t) => +parts(t).hour;
+const nextDay = (day) => localDay(Date.parse(`${day}T12:00:00Z`) + DAY);
 
 function parisToDate(local) {
   const [date, time] = local.split(" ");
@@ -53,6 +57,17 @@ function parisToDate(local) {
   return utc;
 }
 
+const dayStart = (day) => parisToDate(`${day} 00:00`);
+const DAYS = [localDay(FROM)];
+while (DAYS.at(-1) < localDay(TO)) DAYS.push(nextDay(DAYS.at(-1)));
+const SPAN_START = dayStart(DAYS[0]);
+const SPAN_END = dayStart(nextDay(DAYS.at(-1)));
+
+if (Date.now() < SPAN_END + 3 * HOUR) {
+  console.error(`wait until ${new Date(SPAN_END + 3 * HOUR).toISOString()}: MyLight150 only gives daily totals, so the last day of the window must be over and recorded`);
+  process.exit(1);
+}
+
 function offPeakShare(t) {
   const start = localHour(t) * 60;
   const minutes = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
@@ -62,36 +77,23 @@ function offPeakShare(t) {
 const tariffs = JSON.parse(readFileSync(new URL("../config/custom_templates/mylight.jinja", import.meta.url), "utf8").match(/macro ml_tariffs\(\)[^\n]*\n([\s\S]*?)\{%-? endmacro/)[1]);
 const tariffAt = (t) => tariffs.filter((tariff) => tariff.from <= localDay(t)).at(-1);
 
-const keychain = (...args) => execFileSync("security", ["find-generic-password", "-s", "mylight", ...args], { encoding: "utf8" });
-
-async function mylight(path, params) {
-  const body = await (await fetch(`${MYLIGHT}${path}?${new URLSearchParams(params)}`)).json();
-  if (body.status !== "ok") throw new Error(`${path}: ${body.error}`);
-  return body;
-}
-
-async function fetchMyLight(from, to) {
-  const login = await mylight("/api/auth", { email: keychain().match(/"acct"<blob>="([^"]+)"/)[1], password: keychain("-w").trim() });
-  const { devices } = await mylight("/api/devices", { authToken: login.authToken });
-  const sources = {
-    vrt: devices.find((device) => device.type === "vrt"),
-    heater: devices.find((device) => device.type === "cmp" && !/production|consommation/i.test(device.name ?? "")),
-  };
-  const hours = new Map();
-  for (const [name, device] of Object.entries(sources)) {
-    for (let day = Date.parse(`${localDay(from - 86400000)}T00:00:00Z`); day <= to + 86400000; day += 10 * 86400000) {
-      const toDate = new Date(Math.min(day + 10 * 86400000, to + 2 * 86400000)).toISOString().slice(0, 10);
-      const { measures } = await mylight("/api/measures/grouping", { authToken: login.authToken, groupType: "hour", fromDate: new Date(day).toISOString().slice(0, 10), toDate, measureType: "one_phase", deviceId: device.id });
-      for (const group of measures ?? []) {
-        const values = Object.fromEntries(group.values.map((v) => [v.type, v.value / 3600]));
-        const hour = hours.get(parisToDate(group.date)) ?? {};
-        if (name === "vrt") Object.assign(hour, { billed: values.grid_sans_msb_energy, charge: values.msb_charge, discharge: values.msb_discharge, green: values.green_energy, produced: values.produced_energy });
-        else hour.heater = values.energy;
-        hours.set(parisToDate(group.date), hour);
-      }
-    }
-  }
-  return hours;
+async function fetchDailyTotals() {
+  const get = await connectMyLight150();
+  const params = { aggregation: "Days", count: DAYS.length, date: DAYS[0] };
+  const [consumption, production] = await Promise.all([get("/v3/consumption", params), get("/v3/production", params)]);
+  const wh = (list, type) => (list?.find((entry) => entry.type === type)?.measure?.energy ?? 0) * 1000;
+  return new Map(DAYS.map((day) => {
+    const used = consumption.breakdown.series.find((serie) => serie.date === day)?.value?.sources?.energies;
+    const made = production.breakdown.series.find((serie) => serie.date === day)?.value?.destination;
+    if (!used?.some((entry) => entry.measure)) throw new Error(`no MyLight150 consumption for ${day}`);
+    return [day, {
+      billed: wh(used, "grid"),
+      discharge: wh(used, "virtualBattery"),
+      green: wh(used, "selfConsumption"),
+      charge: wh(made, "virtualBattery"),
+      reinjected: wh(made, "injection"),
+    }];
+  }));
 }
 
 async function fetchAnnex(from, to) {
@@ -149,98 +151,98 @@ function connect() {
   });
 }
 
-const flows = (hour) => ({
-  bought: hour.billed ?? 0,
-  returned: hour.discharge ?? 0,
-  green: hour.green ?? 0,
-  reinjected: Math.max(0, (hour.produced ?? 0) - (hour.green ?? 0) - (hour.charge ?? 0)),
-});
+async function hourlyFromHistory(ha, id, weight) {
+  const history = await ha.call({ type: "history/history_during_period", start_time: new Date(SPAN_START - 6 * HOUR).toISOString(), end_time: new Date(SPAN_END + 3 * HOUR).toISOString(), entity_ids: [id], minimal_response: false, no_attributes: false });
+  const points = [];
+  let stateUnit;
+  for (const point of history[id] ?? []) {
+    stateUnit = point.a?.unit_of_measurement ?? stateUnit;
+    const value = parseFloat(point.s);
+    if (!Number.isFinite(value)) continue;
+    if (!TO_WH[stateUnit]) throw new Error(`${id}: unsupported history unit ${stateUnit}`);
+    points.push({ t: (point.lu ?? point.lc) * 1000, v: energyInWh(value, stateUnit) });
+  }
+  return hourlyFromStates(points, weight);
+}
 
-function profitabilityCorrection(engineStates, myLight) {
-  const total = { ml_energy_eur: 0, edf_panels_eur: 0, no_panels_eur: 0 };
-  const addHour = (t, f) => {
+function spread(budget, hours, shape) {
+  const weights = hours.map((t) => Math.max(0, shape.get(t) ?? 0));
+  const total = weights.reduce((s, w) => s + w, 0);
+  return hours.map((t, i) => [t, budget * (total > 0 ? weights[i] / total : 1 / hours.length)]);
+}
+
+function profitabilityCorrection(engineStates, rebuilt) {
+  const truth = { ml_energy_eur: 0, edf_panels_eur: 0, no_panels_eur: 0 };
+  for (let t = FROM; t <= TO; t += HOUR) {
+    const [bought, returned, green, reinjected] = ["billed", "discharge", "green", "reinjected"].map((flow) => rebuilt[flow].get(t) / 1000);
     const share = offPeakShare(t);
     const tariff = tariffAt(t);
     const trv = share * TRV.off_peak + (1 - share) * TRV.peak;
-    const price = share * tariff.off_peak + (1 - share) * tariff.peak;
-    total.ml_energy_eur += (f.bought / 1000) * price - (f.reinjected / 1000) * FEED_IN;
-    total.edf_panels_eur += ((f.bought + f.returned) / 1000) * trv;
-    total.no_panels_eur += ((f.bought + f.returned + f.green) / 1000) * trv;
-  };
-  const hoursOf = (day) => [...myLight.keys()].filter((t) => localDay(t) === day).sort((a, b) => a - b);
-  for (let i = 1; i < engineStates.length; i++) {
-    const [before, after] = [engineStates[i - 1], engineStates[i]];
-    if (after.t - before.t < 30 * 60000 || before.a.day === localDay(after.t) || after.t < FROM || before.t > TO + HOUR) continue;
-    const rest = Object.fromEntries(["bought", "returned", "green", "reinjected"].map((k) => {
-      const dayTotal = hoursOf(before.a.day).reduce((s, t) => s + flows(myLight.get(t))[k], 0);
-      return [k, Math.max(0, dayTotal - +before.a[`last_${k}`])];
-    }));
-    for (const t of hoursOf(before.a.day).reverse()) {
-      const f = flows(myLight.get(t));
-      const take = Object.fromEntries(Object.keys(rest).map((k) => [k, Math.min(rest[k], f[k])]));
-      addHour(t, take);
-      for (const k in rest) rest[k] -= take[k];
-    }
-    for (let day = Date.parse(`${before.a.day}T12:00:00Z`) + 86400000; localDay(day) < localDay(after.t); day += 86400000) {
-      for (const t of hoursOf(localDay(day))) addHour(t, flows(myLight.get(t)));
-    }
-    console.log(`profitability engine stopped ${new Date(before.t).toISOString()} on ${before.a.day}, restarted ${new Date(after.t).toISOString()}: rest of that day and the days in between were never counted`);
+    truth.ml_energy_eur += bought * (share * tariff.off_peak + (1 - share) * tariff.peak) - reinjected * FEED_IN;
+    truth.edf_panels_eur += (bought + returned) * trv;
+    truth.no_panels_eur += (bought + returned + green) * trv;
   }
-  return total;
+  const at = (t) => engineStates.filter((state) => state.t <= t).at(-1);
+  const [before, after] = [at(FROM), at(TO + HOUR)];
+  if (!before || !after) throw new Error(`${ENGINE}: no state before ${new Date(before ? TO + HOUR : FROM).toISOString()}`);
+  return Object.fromEntries(Object.entries(truth).map(([k, v]) => [k, v - (+after.a[k] - +before.a[k])]));
 }
 
-const myLight = await fetchMyLight(FROM, TO);
+const daily = await fetchDailyTotals();
 const annex = SHELLY_ANNEX_URL ? await fetchAnnex(FROM, TO) : null;
-const fromMyLight = (key) => (t) => {
-  const hour = myLight.get(t);
-  if (!hour) throw new Error(`no MyLight data at ${new Date(t).toISOString()}`);
-  return hour[key] ?? 0;
-};
+const daylight = (t) => Math.max(0, Math.cos((Math.PI * (localHour(t) + 0.5 - 13.5)) / 12));
+const ha = await connect();
+const shapes = { consumption: await hourlyFromHistory(ha, ENVOY_NET, () => 1), production: await hourlyFromHistory(ha, ENVOY_PRODUCTION, daylight) };
 const targets = [
-  { id: "sensor.mylight_systems_consommation_reseau_sans_batterie_virtuelle", wh: fromMyLight("billed") },
-  { id: "sensor.mylight_systems_energie_reinjectee_au_reseau", wh: (t) => flows(myLight.get(t) ?? {}).reinjected },
-  { id: "sensor.mylight_systems_charge_batterie", wh: fromMyLight("charge") },
-  { id: "sensor.mylight_systems_decharge_batterie", wh: fromMyLight("discharge") },
-  { id: "sensor.mylight_systems_energie_verte_solaire_direct", wh: fromMyLight("green") },
-  { id: "sensor.chauffe_eau_energie", wh: fromMyLight("heater") },
+  { id: "sensor.mylight_systems_consommation_reseau_sans_batterie_virtuelle", flow: "billed", shape: shapes.consumption },
+  { id: "sensor.mylight_systems_decharge_batterie", flow: "discharge", shape: shapes.consumption },
+  { id: "sensor.mylight_systems_energie_verte_solaire_direct", flow: "green", shape: shapes.production },
+  { id: "sensor.mylight_systems_charge_batterie", flow: "charge", shape: shapes.production },
+  { id: "sensor.mylight_systems_energie_reinjectee_au_reseau", flow: "reinjected", shape: shapes.production },
   ...(annex
     ? [
         { id: "sensor.annexe_energie", wh: (t) => annex.get(t) },
         { id: "sensor.cout_annexe", eur: (t) => (annex.get(t) / 1000) * tariffAt(t).peak },
       ]
     : []),
-  { id: "sensor.envoy_122333060519_energie_fournie_ct_de_production", weight: (t) => Math.max(0, (myLight.get(t)?.produced ?? 0) - 16) },
+  { id: ENVOY_PRODUCTION, wh: (t) => shapes.production.get(t) ?? 0 },
   { id: "sensor.prise_bureau_energie", weight: () => 1 },
   { id: "sensor.prise_cellier_energie", weight: () => 1 },
 ];
 if (!annex) console.log("SHELLY_ANNEX_URL not set: annex energy and cost left as recorded");
 
-const ha = await connect();
+const rebuilt = {};
 const metadata = await ha.call({ type: "recorder/get_statistics_metadata", statistic_ids: targets.map((target) => target.id) });
 for (const target of targets) {
   const unit = metadata.find((m) => m.statistic_id === target.id)?.statistics_unit_of_measurement;
+  if (!unit && target.flow) throw new Error(`${target.id}: no statistics`);
   if (!unit) continue;
-  const read = async () => (await ha.call({ type: "recorder/statistics_during_period", start_time: new Date(FROM - HOUR).toISOString(), end_time: new Date(TO + HOUR).toISOString(), period: "hour", types: ["sum", "state"], statistic_ids: [target.id], units: TO_WH[unit] ? { energy: unit } : {} }))[target.id] ?? [];
-  const rows = await read();
+  const rows = (await ha.call({ type: "recorder/statistics_during_period", start_time: new Date(SPAN_START - HOUR).toISOString(), end_time: new Date(SPAN_END).toISOString(), period: "hour", types: ["sum", "state"], statistic_ids: [target.id], units: TO_WH[unit] ? { energy: unit } : {} }))[target.id] ?? [];
   const base = rows.find((row) => row.start === FROM - HOUR);
   const end = rows.find((row) => row.start === TO);
   if (!base || !end) {
+    if (target.flow) throw new Error(`${target.id}: no statistics row at ${new Date(base ? TO : FROM - HOUR).toISOString()}`);
     console.log(`${target.id}: no statistics row at ${new Date(base ? TO : FROM - HOUR).toISOString()}, skipped`);
     continue;
   }
   let perHour;
-  if (target.weight) {
-    const history = await ha.call({ type: "history/history_during_period", start_time: new Date(FROM - 6 * HOUR).toISOString(), end_time: new Date(TO + 3 * HOUR).toISOString(), entity_ids: [target.id], minimal_response: false, no_attributes: false });
-    const points = [];
-    let stateUnit;
-    for (const point of history[target.id] ?? []) {
-      stateUnit = point.a?.unit_of_measurement ?? stateUnit;
-      const value = parseFloat(point.s);
-      if (!Number.isFinite(value)) continue;
-      if (!TO_WH[stateUnit]) throw new Error(`${target.id}: unsupported history unit ${stateUnit}`);
-      points.push({ t: (point.lu ?? point.lc) * 1000, v: energyInWh(value, stateUnit) });
+  if (target.flow) {
+    const sumAt = (t) => rows.filter((row) => row.start <= t).at(-1)?.sum ?? 0;
+    const hours = new Map();
+    for (const day of DAYS) {
+      const inside = [];
+      for (let t = Math.max(FROM, dayStart(day)); t <= TO && t < dayStart(nextDay(day)); t += HOUR) inside.push(t);
+      const first = Math.max(dayStart(day), MYLIGHT150_FIRST_HOUR);
+      const before = inside[0] > first ? sumAt(inside[0] - HOUR) - sumAt(first - HOUR) : 0;
+      const after = sumAt(dayStart(nextDay(day)) - HOUR) - sumAt(inside.at(-1));
+      const budget = daily.get(day)[target.flow] - (before + after) * TO_WH[unit];
+      if (budget < -1) throw new Error(`${target.id}: ${day} recorded ${((before + after) * TO_WH[unit] / 1000).toFixed(3)} kWh outside the window, more than the MyLight150 daily total`);
+      for (const [t, wh] of spread(Math.max(0, budget), inside, target.shape)) hours.set(t, wh);
     }
-    const wh = hourlyFromStates(points, target.weight);
+    rebuilt[target.flow] = hours;
+    perHour = (t) => hours.get(t) / TO_WH[unit];
+  } else if (target.weight) {
+    const wh = await hourlyFromHistory(ha, target.id, target.weight);
     perHour = (t) => (wh.get(t) ?? 0) / TO_WH[unit];
   } else if (target.eur) perHour = target.eur;
   else perHour = (t) => target.wh(t) / TO_WH[unit];
@@ -258,11 +260,11 @@ for (const target of targets) {
   if (adjustment) await ha.call({ type: "recorder/adjust_sum_statistics", statistic_id: target.id, start_time: new Date(TO + HOUR).toISOString(), adjustment, adjustment_unit_of_measurement: unit });
 }
 
-const engine = await ha.call({ type: "history/history_during_period", start_time: new Date(FROM - 2 * 86400000).toISOString(), end_time: new Date(TO + 2 * HOUR).toISOString(), entity_ids: [ENGINE], minimal_response: false, no_attributes: false });
+const engine = await ha.call({ type: "history/history_during_period", start_time: new Date(FROM - 2 * DAY).toISOString(), end_time: new Date(TO + 2 * HOUR).toISOString(), entity_ids: [ENGINE], minimal_response: false, no_attributes: false });
 let attributes = {};
 const engineStates = (engine[ENGINE] ?? []).map((p) => ({ t: (p.lu ?? p.lc) * 1000, a: (attributes = { ...attributes, ...(p.a ?? {}) }) }));
-const correction = profitabilityCorrection(engineStates, myLight);
+const correction = profitabilityCorrection(engineStates, rebuilt);
 if (Object.values(correction).some((v) => Math.abs(v) > 0.00005)) {
-  console.log(`profitability: add once to ${ENGINE} attributes ${Object.entries(correction).map(([k, v]) => `${k} +${v.toFixed(4)}`).join(", ")} (gain +${(correction.edf_panels_eur - correction.ml_energy_eur).toFixed(2)} EUR, savings +${(correction.no_panels_eur - correction.ml_energy_eur).toFixed(2)} EUR)`);
+  console.log(`profitability: add once to ${ENGINE} attributes ${Object.entries(correction).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${v.toFixed(4)}`).join(", ")} (gain ${(correction.edf_panels_eur - correction.ml_energy_eur).toFixed(2)} EUR, savings ${(correction.no_panels_eur - correction.ml_energy_eur).toFixed(2)} EUR)`);
 } else console.log("profitability: nothing missed");
 ha.close();
