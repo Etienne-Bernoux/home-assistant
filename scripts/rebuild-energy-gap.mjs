@@ -171,6 +171,19 @@ function spread(budget, hours, shape) {
   return hours.map((t, i) => [t, budget * (total > 0 ? weights[i] / total : 1 / hours.length)]);
 }
 
+async function linkyHourly(ha, source) {
+  const ids = (await ha.call({ type: "recorder/list_statistic_ids", statistic_type: "sum" })).filter((m) => m.source === source).map((m) => m.statistic_id);
+  if (ids.length !== 1) return null;
+  const rows = (await ha.call({ type: "recorder/statistics_during_period", start_time: new Date(FROM - HOUR).toISOString(), end_time: new Date(TO + HOUR).toISOString(), period: "hour", types: ["sum"], statistic_ids: ids, units: { energy: "Wh" } }))[ids[0]] ?? [];
+  const sums = new Map(rows.map((row) => [row.start, row.sum]));
+  const hours = new Map();
+  for (let t = FROM; t <= TO; t += HOUR) {
+    if (!sums.has(t) || !sums.has(t - HOUR)) return null;
+    hours.set(t, sums.get(t) - sums.get(t - HOUR));
+  }
+  return hours;
+}
+
 function profitabilityCorrection(engineStates, rebuilt) {
   const truth = { ml_energy_eur: 0, edf_panels_eur: 0, no_panels_eur: 0 };
   for (let t = FROM; t <= TO; t += HOUR) {
@@ -193,12 +206,13 @@ const annex = SHELLY_ANNEX_URL ? await fetchAnnex(FROM, TO) : null;
 const daylight = (t) => Math.max(0, Math.cos((Math.PI * (localHour(t) + 0.5 - 13.5)) / 12));
 const ha = await connect();
 const shapes = { consumption: await hourlyFromHistory(ha, ENVOY_NET, () => 1), production: await hourlyFromHistory(ha, ENVOY_PRODUCTION, daylight) };
+const linky = { imported: await linkyHourly(ha, "linky"), exported: await linkyHourly(ha, "linky_prod") };
 const targets = [
-  { id: "sensor.mylight_systems_consommation_reseau_sans_batterie_virtuelle", flow: "billed", shape: shapes.consumption },
   { id: "sensor.mylight_systems_decharge_batterie", flow: "discharge", shape: shapes.consumption },
-  { id: "sensor.mylight_systems_energie_verte_solaire_direct", flow: "green", shape: shapes.production },
   { id: "sensor.mylight_systems_charge_batterie", flow: "charge", shape: shapes.production },
-  { id: "sensor.mylight_systems_energie_reinjectee_au_reseau", flow: "reinjected", shape: shapes.production },
+  { id: "sensor.mylight_systems_energie_verte_solaire_direct", flow: "green", shape: shapes.production },
+  { id: "sensor.mylight_systems_consommation_reseau_sans_batterie_virtuelle", flow: "billed", shape: shapes.consumption, meter: linky.imported, minus: "discharge" },
+  { id: "sensor.mylight_systems_energie_reinjectee_au_reseau", flow: "reinjected", shape: shapes.production, meter: linky.exported, minus: "charge" },
   ...(annex
     ? [
         { id: "sensor.annexe_energie", wh: (t) => annex.get(t) },
@@ -226,7 +240,13 @@ for (const target of targets) {
     continue;
   }
   let perHour;
-  if (target.flow) {
+  if (target.meter) {
+    const hours = new Map([...target.meter].map(([t, wh]) => [t, Math.max(0, wh - rebuilt[target.minus].get(t))]));
+    console.log(`${target.id}: hours from the Linky meter`);
+    rebuilt[target.flow] = hours;
+    perHour = (t) => hours.get(t) / TO_WH[unit];
+  } else if (target.flow) {
+    if ("meter" in target) console.log(`${target.id}: Linky curve incomplete over the window, MyLight150 daily totals spread along the Envoy`);
     const sumAt = (t) => rows.filter((row) => row.start <= t).at(-1)?.sum ?? 0;
     const hours = new Map();
     for (const day of DAYS) {

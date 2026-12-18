@@ -63,7 +63,7 @@ Dans **Annexe > Contrôle du sous-compteur**, saisir l’index physique au momen
 
 ## Rattraper une panne
 
-MyLight150 ne publie que des totaux journaliers. Le script répartit chaque jour sur les heures à corriger selon la courbe de l’Envoy, après déduction de ce que le Recorder a déjà compté ce jour-là hors de la fenêtre. Attendre au moins trois heures après la fin de la journée, à l’heure de Paris, qui contient la dernière heure à corriger. Lancer [rebuild-energy-gap.mjs](scripts/rebuild-energy-gap.mjs) à blanc, puis retirer `--dry-run` pour appliquer la correction. Relancer à blanc pour vérifier que le script ne propose plus de reprise.
+Les achats au réseau et la réinjection viennent de la courbe horaire du Linky, importée par l’app [HA Linky](https://github.com/bokub/ha-linky) avec un jeton [Conso API](https://conso.boris.sh). Enedis la publie le lendemain, et la garde à l’heure sur sept jours. MyLight150 ne publie que des totaux journaliers : pour ses autres flux, ou si le Linky n’a pas toutes les heures, le script répartit chaque jour sur les heures à corriger selon la courbe de l’Envoy, après déduction de ce que le Recorder a déjà compté ce jour-là hors de la fenêtre. Attendre le lendemain de la dernière heure à corriger, après la synchronisation de 9 h 27 du Linky. Lancer [rebuild-energy-gap.mjs](scripts/rebuild-energy-gap.mjs) à blanc, puis retirer `--dry-run` pour appliquer la correction. Relancer à blanc pour vérifier que le script ne propose plus de reprise.
 
 ```bash
 HA_URL=http://192.168.1.250 HA_TOKEN="$(security find-generic-password -s ha-nyons -w)" \
