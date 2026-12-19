@@ -19,3 +19,7 @@ Fonctionnalité: Mesures du tableau Énergie de Nyons
   Scénario: Le bilan du réseau vient des compteurs de l'Envoy
     Quand je consulte les sources du tableau Énergie
     Alors les achats et l'injection réseau viennent de la pince de consommation de l'Envoy
+
+  Scénario: Le coût du réseau suit la facture MyLight
+    Quand je consulte les sources du tableau Énergie
+    Alors le coût du réseau vient de la facture MyLight cumulée, sans prix au kWh ni rachat

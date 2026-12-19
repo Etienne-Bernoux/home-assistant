@@ -104,3 +104,13 @@ Then("les achats et l'injection réseau viennent de la pince de consommation de 
   assert.equal(source.stat_energy_from, gridMeters.imported);
   assert.equal(source.stat_energy_to, gridMeters.exported);
 });
+
+Then("le coût du réseau vient de la facture MyLight cumulée, sans prix au kWh ni rachat", function () {
+  const grid = this.sources.find(({ type }) => type === "grid");
+  assert.equal(grid.stat_cost, "sensor.facture_mylight_cumulee");
+  assert.equal(grid.entity_energy_price, null);
+  assert.equal(grid.number_energy_price, null);
+  assert.equal(grid.stat_compensation, null);
+  assert.equal(grid.entity_energy_price_export, null);
+  assert.equal(grid.number_energy_price_export, null);
+});

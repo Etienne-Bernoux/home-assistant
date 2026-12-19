@@ -53,6 +53,32 @@ template:
             {{ (ns.total + contribution) | round(4) }}
 
   - sensor:
+      - name: Facture MyLight cumulée
+        unique_id: mylight_bill_total
+        icon: mdi:receipt-text
+        unit_of_measurement: EUR
+        device_class: monetary
+        state_class: total
+        availability: "{% set e = 'sensor.rentabilite_mylight_compteurs' %}{{ state_attr(e, 'ml_energy_eur') is number and state_attr(e, 'fixed_eur') is number }}"
+        state: >
+          {% set a = states.sensor.rentabilite_mylight_compteurs.attributes %}
+          {{ (a.ml_energy_eur | float + a.fixed_eur | float) | round(2) }}
+      - name: Coût EDF sans batterie cumulé
+        unique_id: edf_with_panels_cost_total
+        icon: mdi:transmission-tower
+        unit_of_measurement: EUR
+        device_class: monetary
+        state_class: total
+        availability: "{{ state_attr('sensor.rentabilite_mylight_compteurs', 'edf_panels_eur') is number }}"
+        state: "{{ state_attr('sensor.rentabilite_mylight_compteurs', 'edf_panels_eur') | round(2) }}"
+      - name: Coût EDF sans installation cumulé
+        unique_id: edf_without_panels_cost_total
+        icon: mdi:transmission-tower-off
+        unit_of_measurement: EUR
+        device_class: monetary
+        state_class: total
+        availability: "{{ state_attr('sensor.rentabilite_mylight_compteurs', 'no_panels_eur') is number }}"
+        state: "{{ state_attr('sensor.rentabilite_mylight_compteurs', 'no_panels_eur') | round(2) }}"
       - name: Gain MyLight cumulé
         unique_id: mylight_gain_total
         icon: mdi:battery-heart-variant

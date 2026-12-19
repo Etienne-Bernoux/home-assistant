@@ -157,6 +157,93 @@ views:
               sur les kWh de l'annexe depuis la mise en service. Elle s'ajoute au gain et à
               l'économie de la page « Avec l'annexe ». Le dû est compté, payé ou non. Les kWh
               annuels attendus viennent de l'année de référence.
+  - title: Coûts
+    path: couts
+    icon: mdi:currency-eur
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: 30 derniers jours
+            icon: mdi:calendar-today
+          - type: custom:apexcharts-card
+            section_mode: true
+            graph_span: 30d
+            span:
+              end: day
+            yaxis:
+              - min: 0
+                decimals: 2
+                apex_config:
+                  title:
+                    text: €
+            series:
+              - entity: sensor.facture_mylight_cumulee
+                name: Facture MyLight
+                color: "#43a047"
+                type: column
+                statistics: &daily
+                  type: change
+                  period: day
+                  align: start
+              - entity: sensor.cout_edf_sans_batterie_cumule
+                name: EDF sans batterie
+                color: "#1e88e5"
+                type: column
+                statistics: *daily
+              - entity: sensor.cout_edf_sans_installation_cumule
+                name: EDF sans installation
+                color: "#e53935"
+                type: column
+                statistics: *daily
+      - type: grid
+        cards:
+          - type: heading
+            heading: 12 derniers mois
+            icon: mdi:calendar-month
+          - type: custom:apexcharts-card
+            section_mode: true
+            graph_span: 365d
+            span:
+              end: month
+            yaxis:
+              - min: 0
+                decimals: 0
+                apex_config:
+                  title:
+                    text: €
+            series:
+              - entity: sensor.facture_mylight_cumulee
+                name: Facture MyLight
+                color: "#43a047"
+                type: column
+                statistics: &monthly
+                  type: change
+                  period: month
+                  align: start
+              - entity: sensor.cout_edf_sans_batterie_cumule
+                name: EDF sans batterie
+                color: "#1e88e5"
+                type: column
+                statistics: *monthly
+              - entity: sensor.cout_edf_sans_installation_cumule
+                name: EDF sans installation
+                color: "#e53935"
+                type: column
+                statistics: *monthly
+      - type: grid
+        column_span: 2
+        cards:
+          - type: markdown
+            content: >
+              **Lecture.** Facture MyLight : kWh achetés au prix MyLight, forfait MySmartBattery
+              et contribution auto-producteur, moins la réinjection à 0,042 €/kWh. EDF sans
+              batterie : kWh achetés et rendus par la batterie virtuelle au Tarif Bleu. EDF sans
+              installation : toute la consommation, solaire compris, au Tarif Bleu. Abonnement
+              réseau exclu partout. L'écart entre la facture et chaque barre EDF est le gain
+              MyLight et l'économie de l'installation. Historique depuis le 19 décembre 2026.
   - title: Solaire
     path: solaire
     icon: mdi:solar-power-variant
