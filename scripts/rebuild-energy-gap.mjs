@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { energyInWh, TO_WH } from "./energy-units.mjs";
 import { connectMyLight150 } from "./mylight150.mjs";
+import { connectHomeAssistant } from "./home-assistant.mjs";
+import { TRV, localDay, offPeakShare, parisToDate, parts } from "./tariff-hours.mjs";
 
-const TIME_ZONE = "Europe/Paris";
 const HOUR = 3600000;
 const DAY = 86400000;
 const MYLIGHT150_FIRST_HOUR = Date.parse("2026-12-17T15:00:00Z");
@@ -10,9 +11,7 @@ const ENVOY_NET = "sensor.envoy_122333060519_consommation_d_energie_nette_cumule
 const ENVOY_PRODUCTION = "sensor.envoy_122333060519_energie_fournie_ct_de_production";
 const GAP = 20 * 60000;
 const ENGINE = "sensor.rentabilite_mylight_compteurs";
-const TRV = { peak: 0.2142, off_peak: 0.1589 };
 const FEED_IN = 0.042;
-const OFF_PEAK = [["02:00", "07:00"], ["12:30", "15:30"]];
 const DRY_RUN = process.argv.includes("--dry-run");
 const HA_URL = process.env.HA_URL;
 const HA_TOKEN = process.env.HA_TOKEN;
@@ -34,28 +33,8 @@ if (FROM < MYLIGHT150_FIRST_HOUR) {
   process.exit(1);
 }
 
-const parts = (t) =>
-  Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
-      .formatToParts(new Date(t))
-      .map((p) => [p.type, p.value]),
-  );
-const localDay = (t) => { const p = parts(t); return `${p.year}-${p.month}-${p.day}`; };
 const localHour = (t) => +parts(t).hour;
 const nextDay = (day) => localDay(Date.parse(`${day}T12:00:00Z`) + DAY);
-
-function parisToDate(local) {
-  const [date, time] = local.split(" ");
-  const [y, m, d] = date.split("-").map(Number);
-  const [hh, mm] = time.split(":").map(Number);
-  const wall = Date.UTC(y, m - 1, d, hh, mm);
-  let utc = wall;
-  for (let i = 0; i < 2; i++) {
-    const p = parts(utc);
-    utc += wall - Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
-  }
-  return utc;
-}
 
 const dayStart = (day) => parisToDate(`${day} 00:00`);
 const DAYS = [localDay(FROM)];
@@ -66,12 +45,6 @@ const SPAN_END = dayStart(nextDay(DAYS.at(-1)));
 if (Date.now() < SPAN_END + 3 * HOUR) {
   console.error(`wait until ${new Date(SPAN_END + 3 * HOUR).toISOString()}: MyLight150 only gives daily totals, so the last day of the window must be over and recorded`);
   process.exit(1);
-}
-
-function offPeakShare(t) {
-  const start = localHour(t) * 60;
-  const minutes = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
-  return OFF_PEAK.reduce((share, [a, b]) => share + Math.max(0, Math.min(start + 60, minutes(b)) - Math.max(start, minutes(a))) / 60, 0);
 }
 
 const tariffs = JSON.parse(readFileSync(new URL("../config/custom_templates/mylight.jinja", import.meta.url), "utf8").match(/macro ml_tariffs\(\)[^\n]*\n([\s\S]*?)\{%-? endmacro/)[1]);
@@ -133,24 +106,6 @@ function hourlyFromStates(points, weight) {
   return hours;
 }
 
-function connect() {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${HA_URL.replace(/^http/, "ws")}/api/websocket`);
-    const pending = new Map();
-    let id = 0;
-    const call = (message) => new Promise((done, fail) => { pending.set(++id, { done, fail }); ws.send(JSON.stringify({ id, ...message })); });
-    ws.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      if (message.type === "auth_required") return ws.send(JSON.stringify({ type: "auth", access_token: HA_TOKEN }));
-      if (message.type === "auth_invalid") return reject(new Error("Home Assistant token rejected"));
-      if (message.type === "auth_ok") return resolve({ call, close: () => ws.close() });
-      const waiter = pending.get(message.id);
-      if (waiter) message.success ? waiter.done(message.result) : waiter.fail(new Error(JSON.stringify(message.error)));
-    };
-    ws.onerror = () => reject(new Error("Home Assistant websocket error"));
-  });
-}
-
 async function hourlyFromHistory(ha, id, weight) {
   const history = await ha.call({ type: "history/history_during_period", start_time: new Date(SPAN_START - 6 * HOUR).toISOString(), end_time: new Date(SPAN_END + 3 * HOUR).toISOString(), entity_ids: [id], minimal_response: false, no_attributes: false });
   const points = [];
@@ -204,7 +159,7 @@ function profitabilityCorrection(engineStates, rebuilt) {
 const daily = await fetchDailyTotals();
 const annex = SHELLY_ANNEX_URL ? await fetchAnnex(FROM, TO) : null;
 const daylight = (t) => Math.max(0, Math.cos((Math.PI * (localHour(t) + 0.5 - 13.5)) / 12));
-const ha = await connect();
+const ha = await connectHomeAssistant(HA_URL, HA_TOKEN);
 const shapes = { consumption: await hourlyFromHistory(ha, ENVOY_NET, () => 1), production: await hourlyFromHistory(ha, ENVOY_PRODUCTION, daylight) };
 const linky = { imported: await linkyHourly(ha, "linky"), exported: await linkyHourly(ha, "linky_prod") };
 const targets = [

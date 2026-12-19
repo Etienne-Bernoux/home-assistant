@@ -77,6 +77,15 @@ Si le script annonce une correction de Rentabilité, l’appliquer une seule foi
 
 Dans [mylight_profitability.yaml](config/packages/mylight_profitability.yaml), appliquer les montants sous condition d’un attribut drapeau absent, poser le drapeau à `true`, déployer puis recharger les templates. Vérifier les montants, retirer le correctif temporaire et redéployer.
 
+## Reconstruire l’historique des coûts
+
+Les trois coûts cumulés en euros (facture MyLight, EDF sans batterie, EDF sans installation) n’ont de statistiques que depuis leur création. [rebuild-cost-history.mjs](scripts/rebuild-cost-history.mjs) les reconstitue en remontant depuis leur dernière heure enregistrée. Après le 20 octobre 2026, chaque heure vient des kWh MyLight du Recorder au tarif de l’heure, forfait et contribution compris. Avant, l’historique est journalier : le coût EDF suit les kWh à 75 % en heures pleines, la facture et EDF sans installation s’en déduisent par le gain et l’économie enregistrés. Lancer à blanc, puis sans `--dry-run`, entre 5 et 55 de l’heure. Relancer réécrit les mêmes valeurs.
+
+```bash
+HA_URL=http://192.168.1.250 HA_TOKEN="$(security find-generic-password -s ha-nyons -w)" \
+  node scripts/rebuild-cost-history.mjs --dry-run
+```
+
 ## Règles
 
 - **MyLight**. Laisser les logs de l’intégration hors du niveau `debug`, qui journalise les réponses d’authentification. Ses capteurs reprennent les `entity_id` `sensor.mylight_systems_*` de l’ancienne intégration pour garder l’historique : renommer de la même façon après une réinstallation. Lire le changelog avant chaque mise à jour du Marketplace, puis redémarrer.

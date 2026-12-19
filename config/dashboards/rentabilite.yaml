@@ -243,7 +243,8 @@ views:
               batterie : kWh achetés et rendus par la batterie virtuelle au Tarif Bleu. EDF sans
               installation : toute la consommation, solaire compris, au Tarif Bleu. Abonnement
               réseau exclu partout. L'écart entre la facture et chaque barre EDF est le gain
-              MyLight et l'économie de l'installation. Historique depuis le 19 décembre 2026.
+              MyLight et l'économie de l'installation. Avant le 21 octobre 2026, historique au pas
+              journalier, 75 % des kWh en heures pleines.
   - title: Solaire
     path: solaire
     icon: mdi:solar-power-variant
