@@ -89,7 +89,7 @@ async function fetchDailyTotals() {
     return [day, {
       billed: wh(used, "grid"),
       discharge: wh(used, "virtualBattery"),
-      green: wh(used, "selfConsumption"),
+      green: wh(made, "selfConsumption"),
       charge: wh(made, "virtualBattery"),
       reinjected: wh(made, "injection"),
     }];
