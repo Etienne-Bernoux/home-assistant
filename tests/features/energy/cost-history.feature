@@ -26,3 +26,11 @@ Fonctionnalité: Reconstruction de l’historique des coûts en euros
     Étant donné un index de 10 kWh à 1 h, 12 kWh à 2 h et 17 kWh à 3 h
     Quand le coût horaire est calculé à 0.2 EUR/kWh
     Alors il vaut 0.4 EUR à 2 h et 1 EUR à 3 h
+
+  Scénario: Le gain réécrit rejoint la ligne juste qui suit la panne
+    Étant donné un gain reconstruit de 5 EUR à 8 h, 7 EUR à 9 h et 10 EUR à 10 h
+    Et à 10 h une ligne enregistrée de 40 EUR avec une somme de 25 EUR
+    Quand le gain reconstruit est recalé sur cette ligne
+    Alors à 8 h le gain vaut 35 EUR avec une somme de 20 EUR
+    Et à 9 h le gain vaut 37 EUR avec une somme de 22 EUR
+    Et la ligne de 10 h n’est pas réécrite

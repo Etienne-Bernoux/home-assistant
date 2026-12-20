@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { connectHomeAssistant } from "./home-assistant.mjs";
 import { TRV, localDay, offPeakShare, parisToDate, trvAt } from "./tariff-hours.mjs";
-import { hourlyIncrements, rebuildCostHistory } from "./cost-history.mjs";
+import { alignOnRow, hourlyIncrements, rebuildCostHistory } from "./cost-history.mjs";
 
 const HOUR = 3600000;
 const DAILY_HISTORY_END = Date.parse("2026-10-20T21:00:00Z");
+const FROZEN_COUNTER_FIXED = Date.parse("2026-11-17T10:00:00Z");
+const NOVEMBER = Date.parse("2026-10-31T22:00:00Z");
 const DAILY_RATE = 0.75 * TRV.peak + 0.25 * TRV.off_peak;
 const FEED_IN = 0.042;
 const CONTRIBUTION = 58;
@@ -52,7 +54,7 @@ const anchor = {
   sums: Object.fromEntries(Object.entries(lasts).map(([name, row]) => [name, row.sum])),
 };
 
-const profit = await statistics([GAIN, SAVINGS], ["state"]);
+const profit = await statistics([GAIN, SAVINGS], ["state", "sum"]);
 const savings = new Map((profit[SAVINGS] ?? []).map((row) => [row.start, row.state]));
 const rows = (profit[GAIN] ?? [])
   .filter((row) => row.start <= DAILY_HISTORY_END && row.state != null && savings.get(row.start) != null)
@@ -87,9 +89,23 @@ for (const [name, id] of Object.entries(COSTS)) {
   console.log(`${id}: ${series[name].length} rows from ${new Date(series[name][0].start).toISOString()}, live ${anchor.values[name]} EUR at ${new Date(anchor.start).toISOString()}; at the end of the daily history ${atEnd(name).toFixed(2)} EUR, baseline ${expected[name].toFixed(2)} EUR, ${(atEnd(name) - expected[name]).toFixed(2)} EUR carried by the live total`);
 }
 
+const window = (name) => series[name].filter((row) => row.start > DAILY_HISTORY_END && row.start <= FROZEN_COUNTER_FIXED);
+const difference = (a, b) => window(a).map((row, i) => ({ start: row.start, value: row.state - window(b)[i].state }));
+const rewrites = { ...Object.fromEntries(Object.entries(COSTS).map(([name, id]) => [id, series[name]])) };
+for (const [id, points] of [[GAIN, difference("edf", "bill")], [SAVINGS, difference("withoutInstallation", "bill")]]) {
+  const rowAt = (t) => profit[id].find((row) => row.start === t);
+  const anchorRow = rowAt(FROZEN_COUNTER_FIXED);
+  if (!anchorRow) throw new Error(`${id}: no statistics row at ${new Date(FROZEN_COUNTER_FIXED).toISOString()}`);
+  rewrites[id] = alignOnRow(points, anchorRow);
+  const sumAt = (rows, t) => rows.filter((row) => row.start <= t).at(-1).sum;
+  const split = (rows) => [sumAt(rows, NOVEMBER) - sumAt(rows, DAILY_HISTORY_END), sumAt(rows, FROZEN_COUNTER_FIXED) - sumAt(rows, NOVEMBER)].map((eur) => eur.toFixed(2));
+  const rebuilt = [rowAt(DAILY_HISTORY_END), ...rewrites[id], anchorRow];
+  console.log(`${id}: ${rewrites[id].length} rows rewritten; ${split(profit[id]).join(" EUR then ")} EUR recorded before and after November 1, ${split(rebuilt).join(" EUR then ")} EUR rebuilt`);
+}
+
 if (!DRY_RUN) {
-  for (const [name, id] of Object.entries(COSTS)) {
-    const stats = series[name].map((row) => ({ start: new Date(row.start).toISOString(), state: row.state, sum: row.sum }));
+  for (const [id, rows] of Object.entries(rewrites)) {
+    const stats = rows.map((row) => ({ start: new Date(row.start).toISOString(), state: row.state, sum: row.sum }));
     await ha.call({ type: "recorder/import_statistics", metadata: { has_mean: false, mean_type: 0, has_sum: true, name: null, source: "recorder", statistic_id: id, unit_of_measurement: "EUR", unit_class: null }, stats });
   }
   console.log("imported");

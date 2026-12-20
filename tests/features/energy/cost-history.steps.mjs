@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Given, When, Then } from "@cucumber/cucumber";
-import { hourlyIncrements, rebuildCostHistory } from "../../../scripts/cost-history.mjs";
+import { alignOnRow, hourlyIncrements, rebuildCostHistory } from "../../../scripts/cost-history.mjs";
 
 const at = (hour) => Date.UTC(2026, 11, 1, hour);
 
@@ -51,4 +51,24 @@ Then("il vaut {float} EUR à {int} h et {float} EUR à {int} h", function (a, ha
   assert.equal(this.perHour.size, 2);
   assert.ok(Math.abs(this.perHour.get(at(ha)) - a) < 1e-9);
   assert.ok(Math.abs(this.perHour.get(at(hb)) - b) < 1e-9);
+});
+
+Given("un gain reconstruit de {float} EUR à {int} h, {float} EUR à {int} h et {float} EUR à {int} h", function (a, ha, b, hb, c, hc) {
+  this.points = [{ start: at(ha), value: a }, { start: at(hb), value: b }, { start: at(hc), value: c }];
+});
+
+Given("à {int} h une ligne enregistrée de {float} EUR avec une somme de {float} EUR", function (hour, state, sum) {
+  this.row = { start: at(hour), state, sum };
+});
+
+When("le gain reconstruit est recalé sur cette ligne", function () {
+  this.aligned = alignOnRow(this.points, this.row);
+});
+
+Then("à {int} h le gain vaut {float} EUR avec une somme de {float} EUR", function (hour, state, sum) {
+  assert.deepEqual(this.aligned.find((row) => row.start === at(hour)), { start: at(hour), state, sum });
+});
+
+Then("la ligne de {int} h n’est pas réécrite", function (hour) {
+  assert.equal(this.aligned.some((row) => row.start === at(hour)), false);
 });

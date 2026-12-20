@@ -30,3 +30,12 @@ export function rebuildCostHistory(anchor, hourly, rows) {
   }
   return series;
 }
+
+export function alignOnRow(points, anchor) {
+  const end = points.find((point) => point.start === anchor.start)?.value;
+  if (end == null) throw new Error(`no rebuilt value at ${new Date(anchor.start).toISOString()}`);
+  return points.filter((point) => point.start < anchor.start).map((point) => {
+    const state = anchor.state - (end - point.value);
+    return { start: point.start, state: round(state), sum: round(state + anchor.sum - anchor.state) };
+  });
+}

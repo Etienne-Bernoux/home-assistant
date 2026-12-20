@@ -79,7 +79,7 @@ Dans [mylight_profitability.yaml](config/packages/mylight_profitability.yaml), a
 
 ## Reconstruire l’historique des coûts
 
-Les trois coûts cumulés en euros (facture MyLight, EDF sans batterie, EDF sans installation) n’ont de statistiques que depuis leur création. [rebuild-cost-history.mjs](scripts/rebuild-cost-history.mjs) les reconstitue en remontant depuis leur dernière heure enregistrée. Après le 20 octobre 2026, chaque heure vient des kWh MyLight du Recorder au tarif de l’heure, forfait et contribution compris. Avant, l’historique est journalier : le coût EDF suit les kWh à 75 % en heures pleines, la facture et EDF sans installation s’en déduisent par le gain et l’économie enregistrés. Lancer à blanc, puis sans `--dry-run`, entre 5 et 55 de l’heure. Relancer réécrit les mêmes valeurs.
+Les trois coûts cumulés en euros (facture MyLight, EDF sans batterie, EDF sans installation) n’ont de statistiques que depuis leur création. [rebuild-cost-history.mjs](scripts/rebuild-cost-history.mjs) les reconstitue en remontant depuis leur dernière heure enregistrée. Après le 20 octobre 2026, chaque heure vient des kWh MyLight du Recorder au tarif de l’heure, forfait et contribution compris. Avant, l’historique est journalier : le coût EDF suit les kWh à 75 % en heures pleines, la facture et EDF sans installation s’en déduisent par le gain et l’économie enregistrés. Le script réécrit aussi le gain et l’économie du 21 octobre au 17 novembre 2026 à 10 h UTC, faussés jour par jour par le compteur figé (7cd13d0), comme écarts entre les coûts reconstruits. Lancer à blanc, puis sans `--dry-run`, entre 5 et 55 de l’heure. Relancer réécrit les mêmes valeurs.
 
 ```bash
 HA_URL=http://192.168.1.250 HA_TOKEN="$(security find-generic-password -s ha-nyons -w)" \
